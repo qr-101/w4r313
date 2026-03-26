@@ -1,0 +1,107 @@
+services:
+  adsb-tracker:
+    image: python:3.11-slim
+    container_name: conflictradar_adsb
+    restart: unless-stopped
+    command: >
+      sh -c "pip install asyncpg && python -c '
+import asyncio
+import asyncpg
+import logging
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+async def track():
+    while True:
+        try:
+            conn = await asyncpg.connect(
+                host=\"postgres\",
+                port=5432,
+                user=\"conflict_user\",
+                password=\"conflict_pass_2024\",
+                database=\"conflictradar\"
+            )
+            aircraft = [
+                (\"aircraft\", \"F-16-001\", \"F-16\", 37.1, 36.2, \"SY\"),
+                (\"aircraft\", \"SU-35-002\", \"SU-35\", 36.5, 35.8, \"RU\"),
+                (\"aircraft\", \"F-35-003\", \"F-35\", 35.0, 34.5, \"IL\")
+            ]
+            for ac in aircraft:
+                await conn.execute(\'\'\'
+                    INSERT INTO military_assets (asset_type, identifier, model, current_location, country_code, last_seen, is_active)
+                    VALUES ($1, $2, $3, ST_SetSRID(ST_MakePoint($4, $5), 4326)::geography, $6, NOW(), true)
+                    ON CONFLICT (identifier) DO UPDATE SET
+                        current_location = EXCLUDED.current_location,
+                        last_seen = EXCLUDED.last_seen
+                \'\'\', ac[0], ac[1], ac[2], ac[3], ac[4], ac[5])
+            await conn.close()
+            logger.info(f\"Updated {len(aircraft)} aircraft\")
+        except Exception as e:
+            logger.error(f\"Error: {e}\")
+        await asyncio.sleep(60)
+asyncio.run(track())'"
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_USER: conflict_user
+      POSTGRES_PASSWORD: conflict_pass_2024
+      POSTGRES_DB: conflictradar
+    networks:
+      - conflictradar_network
+    depends_on:
+      - postgres
+
+  ais-tracker:
+    image: python:3.11-slim
+    container_name: conflictradar_ais
+    restart: unless-stopped
+    command: >
+      sh -c "pip install asyncpg && python -c '
+import asyncio
+import asyncpg
+import logging
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+async def track():
+    while True:
+        try:
+            conn = await asyncpg.connect(
+                host=\"postgres\",
+                port=5432,
+                user=\"conflict_user\",
+                password=\"conflict_pass_2024\",
+                database=\"conflictradar\"
+            )
+            vessels = [
+                (\"naval_vessel\", \"USS Arleigh Burke\", \"Destroyer\", 35.0, 35.5, \"US\"),
+                (\"naval_vessel\", \"FS Charles de Gaulle\", \"Aircraft Carrier\", 33.2, 34.8, \"FR\"),
+                (\"naval_vessel\", \"HMS Queen Elizabeth\", \"Aircraft Carrier\", 34.5, 35.2, \"UK\")
+            ]
+            for v in vessels:
+                await conn.execute(\'\'\'
+                    INSERT INTO military_assets (asset_type, identifier, model, current_location, country_code, last_seen, is_active)
+                    VALUES ($1, $2, $3, ST_SetSRID(ST_MakePoint($4, $5), 4326)::geography, $6, NOW(), true)
+                    ON CONFLICT (identifier) DO UPDATE SET
+                        current_location = EXCLUDED.current_location,
+                        last_seen = EXCLUDED.last_seen
+                \'\'\', v[0], v[1], v[2], v[3], v[4], v[5])
+            await conn.close()
+            logger.info(f\"Updated {len(vessels)} vessels\")
+        except Exception as e:
+            logger.error(f\"Error: {e}\")
+        await asyncio.sleep(120)
+asyncio.run(track())'"
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_USER: conflict_user
+      POSTGRES_PASSWORD: conflict_pass_2024
+      POSTGRES_DB: conflictradar
+    networks:
+      - conflictradar_network
+    depends_on:
+      - postgres
+
+networks:
+  conflictradar_network:
+    external: true
+    name: conflictradar_conflictradar_network

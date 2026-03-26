@@ -1,0 +1,225 @@
+services:
+  postgres:
+    image: postgis/postgis:15-3.4
+    container_name: conflictradar_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: conflictradar
+      POSTGRES_USER: conflict_user
+      POSTGRES_PASSWORD: conflict_pass_2024
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql
+    ports:
+      - "5433:5432"
+    networks:
+      - conflictradar_network
+
+  redis:
+    image: redis:7-alpine
+    container_name: conflictradar_redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    ports:
+      - "6380:6379"
+    networks:
+      - conflictradar_network
+
+  backend:
+    build: ./backend
+    container_name: conflictradar_backend
+    restart: unless-stopped
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: conflict_user
+      POSTGRES_PASSWORD: conflict_pass_2024
+      POSTGRES_DB: conflictradar
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+    ports:
+      - "8001:8000"
+    networks:
+      - conflictradar_network
+    depends_on:
+      - postgres
+      - redis
+
+  frontend:
+    build: ./frontend
+    container_name: conflictradar_frontend
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    networks:
+      - conflictradar_network
+    depends_on:
+      - backend
+    environment:
+      - REACT_APP_API_URL=http://backend:8000
+      - WDS_SOCKET_PORT=0
+
+volumes:
+  postgres_data:
+  redis_data:
+
+networks:
+  conflictradar_network:
+    driver: bridge
+
+  # ADS-B Tracker (تتبع الطائرات)
+  adsb-tracker:
+    build: ./backend
+    container_name: conflictradar_adsb
+    restart: unless-stopped
+    command: python -c "
+import asyncio
+import asyncpg
+import os
+from datetime import datetime
+import logging
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+class ADSBTracker:
+    async def run(self):
+        logger.info('🛫 ADS-B Tracker Started')
+        while True:
+            try:
+                conn = await asyncpg.connect(
+                    host='postgres',
+                    port=5432,
+                    user='conflict_user',
+                    password='conflict_pass_2024',
+                    database='conflictradar'
+                )
+                # بيانات تجريبية
+                aircraft_data = [
+                    {'id': 'F16-001', 'model': 'F-16', 'lat': 36.2, 'lng': 37.1, 'country': 'SY'},
+                    {'id': 'SU35-002', 'model': 'SU-35', 'lat': 35.8, 'lng': 36.5, 'country': 'RU'},
+                    {'id': 'F35-003', 'model': 'F-35', 'lat': 34.5, 'lng': 35.0, 'country': 'IL'}
+                ]
+                for ac in aircraft_data:
+                    await conn.execute('''
+                        INSERT INTO military_assets (asset_type, identifier, model, current_location, country_code, last_seen, is_active)
+                        VALUES ($1, $2, $3, ST_SetSRID(ST_MakePoint($4, $5), 4326)::geography, $6, NOW(), true)
+                        ON CONFLICT (identifier) DO UPDATE SET
+                            current_location = EXCLUDED.current_location,
+                            last_seen = EXCLUDED.last_seen
+                    ''', 'aircraft', ac['id'], ac['model'], ac['lng'], ac['lat'], ac['country'])
+                await conn.close()
+                logger.info(f'✅ Updated {len(aircraft_data)} aircraft')
+            except Exception as e:
+                logger.error(f'Error: {e}')
+            await asyncio.sleep(60)
+asyncio.run(ADSBTracker().run())"
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_USER: conflict_user
+      POSTGRES_PASSWORD: conflict_pass_2024
+      POSTGRES_DB: conflictradar
+    networks:
+      - conflictradar_network
+    depends_on:
+      - postgres
+      - backend
+
+  # AIS Tracker (تتبع السفن)
+  ais-tracker:
+    build: ./backend
+    container_name: conflictradar_ais
+    restart: unless-stopped
+    command: python -c "
+import asyncio
+import asyncpg
+import os
+from datetime import datetime
+import logging
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+class AISTracker:
+    async def run(self):
+        logger.info('🚢 AIS Tracker Started')
+        while True:
+            try:
+                conn = await asyncpg.connect(
+                    host='postgres',
+                    port=5432,
+                    user='conflict_user',
+                    password='conflict_pass_2024',
+                    database='conflictradar'
+                )
+                vessels_data = [
+                    {'name': 'USS Arleigh Burke', 'type': 'Destroyer', 'lat': 35.5, 'lng': 35.0, 'country': 'US'},
+                    {'name': 'FS Charles de Gaulle', 'type': 'Aircraft Carrier', 'lat': 34.8, 'lng': 33.2, 'country': 'FR'},
+                    {'name': 'HMS Queen Elizabeth', 'type': 'Aircraft Carrier', 'lat': 35.2, 'lng': 34.5, 'country': 'UK'}
+                ]
+                for vessel in vessels_data:
+                    await conn.execute('''
+                        INSERT INTO military_assets (asset_type, identifier, model, current_location, country_code, last_seen, is_active)
+                        VALUES ($1, $2, $3, ST_SetSRID(ST_MakePoint($4, $5), 4326)::geography, $6, NOW(), true)
+                        ON CONFLICT (identifier) DO UPDATE SET
+                            current_location = EXCLUDED.current_location,
+                            last_seen = EXCLUDED.last_seen
+                    ''', 'naval_vessel', vessel['name'], vessel['type'], vessel['lng'], vessel['lat'], vessel['country'])
+                await conn.close()
+                logger.info(f'✅ Updated {len(vessels_data)} vessels')
+            except Exception as e:
+                logger.error(f'Error: {e}')
+            await asyncio.sleep(120)
+asyncio.run(AISTracker().run())"
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_USER: conflict_user
+      POSTGRES_PASSWORD: conflict_pass_2024
+      POSTGRES_DB: conflictradar
+    networks:
+      - conflictradar_network
+    depends_on:
+      - postgres
+      - backend
+
+  # AI Summarizer
+  ai-summarizer:
+    build: ./backend
+    container_name: conflictradar_ai
+    restart: unless-stopped
+    command: python -c "
+import asyncio
+import asyncpg
+import os
+import logging
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+async def summarize():
+    conn = await asyncpg.connect(
+        host='postgres',
+        port=5432,
+        user='conflict_user',
+        password='conflict_pass_2024',
+        database='conflictradar'
+    )
+    events = await conn.fetch('SELECT id, title, description FROM events WHERE ai_summary IS NULL LIMIT 10')
+    for event in events:
+        summary = event['description'][:100] + '...' if event['description'] and len(event['description']) > 100 else event['description'] or event['title']
+        await conn.execute('UPDATE events SET ai_summary = $1 WHERE id = $2', summary, event['id'])
+        logger.info(f'Summarized: {event["title"][:50]}')
+    await conn.close()
+    logger.info('AI Summarizer completed')
+
+asyncio.run(summarize())"
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_USER: conflict_user
+      POSTGRES_PASSWORD: conflict_pass_2024
+      POSTGRES_DB: conflictradar
+    networks:
+      - conflictradar_network
+    depends_on:
+      - postgres
+    restart: "no"
+

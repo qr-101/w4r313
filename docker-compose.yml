@@ -37,6 +37,26 @@ services:
       timeout: 5s
       retries: 5
 
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.11.0
+    container_name: conflictradar_elasticsearch
+    restart: unless-stopped
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - "ES_JAVA_OPTS=-Xms512m -Xmx512m"
+    volumes:
+      - elasticsearch_data:/usr/share/elasticsearch/data
+    ports:
+      - "9200:9200"
+    networks:
+      - conflictradar_network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9200/_cluster/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
   backend:
     build: ./backend
     container_name: conflictradar_backend
@@ -49,6 +69,8 @@ services:
       POSTGRES_DB: conflictradar
       REDIS_HOST: redis
       REDIS_PORT: 6379
+      REDIS_PASSWORD: ""
+      SECRET_KEY: conflictradar_secret_key_2024
     ports:
       - "8001:8000"
     networks:
@@ -57,6 +79,8 @@ services:
       postgres:
         condition: service_healthy
       redis:
+        condition: service_healthy
+      elasticsearch:
         condition: service_healthy
     volumes:
       - ./backend:/app
@@ -72,11 +96,56 @@ services:
     depends_on:
       - backend
     environment:
-      - REACT_APP_API_URL=http://localhost:8001
+      - REACT_APP_API_URL=http://backend:8000
+
+  celery_worker:
+    build: ./backend
+    container_name: conflictradar_celery
+    restart: unless-stopped
+    command: celery -A celery_app worker --loglevel=info -Q default,ingestion,analysis,broadcast
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: conflict_user
+      POSTGRES_PASSWORD: conflict_pass_2024
+      POSTGRES_DB: conflictradar
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ""
+    networks:
+      - conflictradar_network
+    depends_on:
+      - postgres
+      - redis
+      - elasticsearch
+    volumes:
+      - ./backend:/app
+
+  celery_beat:
+    build: ./backend
+    container_name: conflictradar_beat
+    restart: unless-stopped
+    command: celery -A celery_app beat --loglevel=info
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: conflict_user
+      POSTGRES_PASSWORD: conflict_pass_2024
+      POSTGRES_DB: conflictradar
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ""
+    networks:
+      - conflictradar_network
+    depends_on:
+      - redis
+    volumes:
+      - ./backend:/app
 
 volumes:
   postgres_data:
   redis_data:
+  elasticsearch_data:
 
 networks:
   conflictradar_network:

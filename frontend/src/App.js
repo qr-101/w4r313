@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Toaster, toast } from 'react-hot-toast';
 import axios from 'axios';
-import CesiumMap from './components/Map3D/CesiumMap';
+import SimpleMap from './components/Map3D/SimpleMap';
 import Dashboard from './components/Dashboard/Dashboard';
 import NewsTicker from './components/Dashboard/NewsTicker';
 import Login from './components/Auth/Login';
@@ -14,7 +14,6 @@ function App() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [events, setEvents] = useState([]);
   const [militaryAssets, setMilitaryAssets] = useState([]);
-  const [stats, setStats] = useState(null);
   const [user, setUser] = useState(null);
   const [anchorEl, setAnchorEl] = useState(null);
   const [showDashboard, setShowDashboard] = useState(true);
@@ -116,7 +115,7 @@ function App() {
         <Toolbar>
           <Public sx={{ mr: 1, color: '#2a6f8f' }} />
           <Typography variant="h6" sx={{ flexGrow: 1, fontWeight: 'bold' }}>
-            ConflictRadar | الرصد الجيوسياسي الفوري 3D
+            ConflictRadar | الرصد الجيوسياسي الفوري
           </Typography>
           
           <Button 
@@ -153,7 +152,7 @@ function App() {
       
       <Box sx={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
         <Box sx={{ flex: showDashboard ? 2 : 1, overflow: 'auto' }}>
-          <CesiumMap 
+          <SimpleMap 
             events={events} 
             militaryAssets={militaryAssets}
             onEventClick={handleEventSelect}
@@ -161,7 +160,7 @@ function App() {
         </Box>
         {showDashboard && (
           <Box sx={{ width: 380, overflow: 'auto', bgcolor: '#0a0a0a', borderLeft: '1px solid #333' }}>
-            <Dashboard onStatsUpdate={setStats} />
+            <Dashboard onStatsUpdate={() => {}} />
           </Box>
         )}
       </Box>
